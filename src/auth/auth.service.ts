@@ -1,77 +1,83 @@
 import { Injectable, UnauthorizedException } from '@nestjs/common';
-import { UsersService } from '../users/users.service'
-import { DatabaseService } from '../database/database.service';
-import * as bcrypt from 'bcrypt';
 import { JwtService } from '@nestjs/jwt';
-import * as jwt from 'jsonwebtoken';
+import * as bcrypt from 'bcrypt';
+import { DatabaseService } from '../database/database.service';
 
 @Injectable()
 export class AuthService {
-  constructor(private usersService: UsersService, private jwtService: JwtService, private databaseService: DatabaseService) {}
+  constructor(
+    private readonly jwtService: JwtService,
+    private readonly databaseService: DatabaseService,
+  ) {}
 
-async validateUser(username: string, password: string) {
-  const [rows] = await this.databaseService.getPool().query(
-    'SELECT * FROM users WHERE username = ?',
-    [username],
-  );
-  if ((rows as any[]).length === 0) return null;
+  // ✅ LOGIN METHOD
+  async validateUser(username: string, password: string): Promise<any> {
+    const [rows]: any = await this.databaseService
+      .getPool()
+      .query('SELECT * FROM users WHERE username = ?', [username]);
 
-  const user = (rows as any[])[0];
-  const isPasswordValid = await bcrypt.compare(password, user.password);
+    if (rows.length === 0) {
+      throw new UnauthorizedException('Invalid credentials');
+    }
 
-  if (!isPasswordValid) return null;
-  return user;
-}
+    const user = rows[0];
 
+    // ✅ Compare using "password_hash" column
+    const isPasswordValid = await bcrypt.compare(password, user.password_hash);
 
-  async login(user: { id: number, username: string, role: string}) {
-    const payload = { sub: user.id, username: user.username, role: user.role};
+    if (!isPasswordValid) {
+      throw new UnauthorizedException('Invalid credentials');
+    }
+
+    // ✅ Remove password from returned object
+    delete user.password_hash;
+    return user;
+  }
+
+  // ✅ Generate JWT
+  async login(user: any) {
+    // Use "user_id" from DB as the token subject
+    const payload = {
+      sub: user.user_id,
+      username: user.username,
+      role: user.type_id || 'user', // optional role field from your typex relation
+    };
+
     const accessToken = this.jwtService.sign(payload);
 
-    // create refresh token using separate secret so you can revoke access by changing refresh secret 
-    const refreshToken = jwt.sign(payload, process.env.JWT_REFRESH_TOKEN_SECRET || 'refresh_secret', {
-      expiresIn: process.env.REFRESH_TOKEN_EXPIRES_IN || '7d',
-    });
-
-    // store refresh token in DB (plain text or hashed)
-    // for better security, hash the refresh token before storing. Here we'll store plain for simplicity
-    await this.usersService.setRefreshToken(user.id, refreshToken);
-    
-    return { accessToken, refreshToken };
+    return {
+      access_token: accessToken,
+      user: {
+        id: user.user_id,
+        username: user.username,
+        type_id: user.type_id,
+        email: user.email,
+        first_name: user.first_name,
+        last_name: user.last_name,
+      },
+    };
   }
 
-  async logout(userId: number) {
-    await this.usersService.setRefreshToken(userId, null);
-    return { ok: true };
-  }
+  // ✅ REGISTER USER (optional helper)
+  async register(data: any) {
+    const hashedPassword = await bcrypt.hash(data.password, 10);
 
-  async refreshTokens(refreshToken: string) {
-    try {
-      const refreshTokenSecret = process.env.JWT_REFRESH_TOKEN_SECRET || 'refresh_secret';
-      const verified = jwt.verify(refreshToken, refreshTokenSecret);
-      // jwt.verify can return a string or an object (JwtPayload). Ensure we have an object with the expected properties.
-      if (!verified || typeof verified === 'string') {
-        throw new UnauthorizedException('Invalid refresh token');
-      }
-      const decoded = verified as jwt.JwtPayload & { sub?: number; username?: string; role?: string };
-      if (typeof decoded.sub !== 'number' || typeof decoded.username !== 'string' || typeof decoded.role !== 'string') {
-        throw new UnauthorizedException('Invalid refresh token payload');
-      }
+    const [result]: any = await this.databaseService
+      .getPool()
+      .query(
+        'INSERT INTO users (username, password_hash, first_name, last_name, email, phone, type_id) VALUES (?, ?, ?, ?, ?, ?, ?)',
+        [
+          data.username,
+          hashedPassword,
+          data.first_name,
+          data.last_name,
+          data.email,
+          data.phone,
+          data.type_id,
+        ],
+      );
 
-      // find the user by the stored refresh token
-      const found = await this.usersService.findByRefreshToken(refreshToken);
-      if (!found || found.id !== decoded.sub) throw new UnauthorizedException('Invalid refresh token');
-
-      const payload = { sub: found.id, username: found.username, role: found.role };
-      const accessToken = this.jwtService.sign(payload);
-      const newRefresh = jwt.sign(payload, refreshTokenSecret, {
-        expiresIn: process.env.REFRESH_TOKEN_EXPIRES_IN || '7d',
-      });
-
-      await this.usersService.setRefreshToken(found.id, newRefresh);
-      return { accessToken, refreshToken: newRefresh };
-    } catch (err) {
-      throw new UnauthorizedException('Could not refresh tokens');
-    }
+    return { message: 'User registered successfully', user_id: result.insertId };
   }
 }
+
