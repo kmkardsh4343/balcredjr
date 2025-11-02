@@ -1,11 +1,11 @@
 # Node modules
 node_modules/
 
-# Bild output
+# Build output
 dist/
 
 # Environment variables
-.env
+.env   ← 👈 this line ensures your sensitive credentials are NEVER uploaded
 
 # Logs
 npm-debug.log*

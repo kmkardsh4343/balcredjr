@@ -10,11 +10,11 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
 
   async onModuleInit() {
     this.pool = mysql.createPool({
-      host: process.env.DB_HOST || 'mysql-32e8bc3b-gbox-cc12.b.aivencloud.com',
-      port: +(process.env.DB_PORT || 25420),
-      user: process.env.DB_USER || 'avadmin',
-      password: process.env.DB_PASSWORD || 'AVNS_RzRswErtb5TKfShfwIY',
-      database: process.env.DB_NAME || 'defaultdb',
+      host: process.env.DB_HOST,
+      port: +(process.env.DB_PORT || 3306),
+      user: process.env.DB_USER,
+      password: process.env.DB_PASSWORD,
+      database: process.env.DB_NAME,
       waitForConnections: true,
       connectionLimit: 10,
       queueLimit: 0,
